@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>小店打印台 · 报价与日结</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="pricing.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="小店打印台首页">
+        <span class="brand-mark" aria-hidden="true">印</span>
+        <span><strong>小店打印台</strong><small>报价 · 记账 · 日结</small></span>
+      </a>
+      <div class="today-chip">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="today-label">正在读取日期…</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">PRINT SHOP DESK</p>
+          <h1>把每一单，算得明明白白。</h1>
+          <p class="intro-copy">填写打印需求，查看实时估价；确认后加入今日账单。</p>
+        </div>
+        <span class="sample-badge">原型示例价 · 可自行调整</span>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <div class="workspace-grid">
+        <section class="panel quote-panel" aria-labelledby="quote-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">NEW ORDER</p>
+              <h2 id="quote-title">新建打印订单</h2>
+            </div>
+            <span class="step-badge">01 / 报价</span>
+          </div>
+
+          <form id="quote-form">
+            <label class="field-label" for="print-description">要打印什么？</label>
+            <textarea id="print-description" rows="3" maxlength="500" placeholder="例如：A4简历 2页，黑白打印"></textarea>
+            <div id="keyword-hint" class="keyword-hint" aria-live="polite">
+              <span class="hint-icon" aria-hidden="true">✦</span>
+              输入内容后，这里会显示关键词建议
+            </div>
+
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">打印几份 / 张 <span class="required-mark">必选</span></span>
+                <select id="quantity" aria-label="打印数量"></select>
+              </label>
+              <label class="field">
+                <span class="field-label">每份页数</span>
+                <select id="pages-per-copy" aria-label="每份页数">
+                  <option value="1">1 页</option>
+                  <option value="2">2 页</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="field">
+              <span class="field-label">纸张类型</span>
+              <select id="paper-type" aria-label="纸张类型"></select>
+            </label>
+
+            <div class="form-grid">
+              <fieldset class="choice-field">
+                <legend class="field-label">打印颜色</legend>
+                <div id="ink-options" class="segmented-control"></div>
+              </fieldset>
+              <fieldset class="choice-field">
+                <legend class="field-label">单双面</legend>
+                <div class="segmented-control">
+                  <label class="segment"><input type="radio" name="sides" value="single" checked><span>单面</span></label>
+                  <label class="segment"><input type="radio" name="sides" value="double"><span>双面</span></label>
+                </div>
+              </fieldset>
+            </div>
+
+            <fieldset class="supplies-field">
+              <legend class="field-label">装订与耗材 <span class="optional-mark">按需添加</span></legend>
+              <div id="supply-options" class="supply-list"></div>
+            </fieldset>
+          </form>
+
+          <section class="estimate-card" aria-labelledby="estimate-title">
+            <div class="estimate-top">
+              <div>
+                <p class="eyebrow">LIVE ESTIMATE</p>
+                <h3 id="estimate-title">本单预估</h3>
+              </div>
+              <strong id="estimate-total" class="estimate-total">¥0.00</strong>
+            </div>
+            <div id="estimate-breakdown" class="estimate-breakdown"></div>
+            <button id="add-order" class="primary-button" type="button">加入今日账单 <span aria-hidden="true">→</span></button>
+            <p class="estimate-footnote">估价按上方选项和示例费率计算；请与顾客确认后记账。</p>
+          </section>
+        </section>
+
+        <div class="ledger-column">
+          <section class="panel ledger-panel" aria-labelledby="ledger-title">
+            <div class="panel-heading ledger-heading">
+              <div>
+                <p class="eyebrow">TODAY'S LEDGER</p>
+                <h2 id="ledger-title">今日总账单</h2>
+              </div>
+              <label class="date-picker-label">
+                <span class="sr-only">查看日期账单</span>
+                <select id="ledger-date" aria-label="查看某日账单"></select>
+              </label>
+            </div>
+
+            <div class="ledger-stats">
+              <div class="stat-card"><span>销售额</span><strong id="stat-sales">¥0.00</strong></div>
+              <div class="stat-card"><span>订单数</span><strong id="stat-orders">0</strong></div>
+              <div class="stat-card"><span>打印页数</span><strong id="stat-pages">0</strong></div>
+            </div>
+
+            <div class="order-list-heading">
+              <h3 id="order-list-title">订单明细</h3>
+              <span id="order-count-label">0 笔</span>
+            </div>
+            <div id="empty-ledger" class="empty-state">
+              <span class="empty-icon" aria-hidden="true">＋</span>
+              <strong>今天还没有订单</strong>
+              <span>新订单确认后会显示在这里</span>
+            </div>
+            <ol id="order-list" class="order-list" aria-live="polite"></ol>
+          </section>
+
+          <section class="panel closeout-panel" aria-labelledby="closeout-title">
+            <div class="closeout-heading">
+              <div>
+                <p class="eyebrow">END OF DAY</p>
+                <h2 id="closeout-title">日结与耗材</h2>
+              </div>
+              <span id="closeout-status" class="status-pill">待日结</span>
+            </div>
+            <p class="closeout-copy">按所选日期汇总订单、销售额、打印页数与耗材用量。</p>
+            <div id="consumables-summary" class="consumables-summary"></div>
+            <div class="closeout-footer">
+              <span id="last-closeout" class="last-closeout">日结记录会保存在此设备</span>
+              <button id="closeout-button" class="secondary-button" type="button">完成今日日结</button>
+            </div>
+          </section>
+
+          <section class="panel pricing-panel" aria-label="示例价格说明">
+            <span class="pricing-icon" aria-hidden="true">i</span>
+            <p><strong>费率说明</strong> 当前均为原型示例价，集中配置在 <code>pricing.js</code>。纸张、打印和耗材费用分别计价，不代表实际门店价格。</p>
+          </section>
+        </div>
+      </div>
+      <footer class="page-footer">数据仅保存在当前浏览器设备 · 换设备或清除浏览器数据后不会同步</footer>
+    </main>
+  </div>
+</body>
+</html>

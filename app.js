@@ -25,6 +25,7 @@
   let uploadedFiles = [];
   let selectedFileIds = new Set();
   let speechRecognition;
+  let cloudBackendReady = false;
 
   function localDateKey(date) {
     const year = date.getFullYear();
@@ -253,6 +254,7 @@
 
   async function cloudJson(action, values = {}) {
     if (!cloudConfigured) throw new Error("云端文件服务尚未配置，请联系店主完成 Supabase 设置。");
+    if (!cloudBackendReady) throw new Error("云端后端尚未部署，请先在 Supabase 部署文件服务。");
     const response = await fetch(cloudFunctionUrl(), {
       method: "POST",
       headers: {
@@ -277,8 +279,8 @@
     const files = [...event.target.files];
     event.target.value = "";
     let added = 0;
-    if (!cloudConfigured) {
-      showNotice("云端服务尚未配置，暂不能上传。请完成 README.md 中的 Supabase 设置。", "error");
+    if (!cloudConfigured || !cloudBackendReady) {
+      showNotice("云端服务尚未完成部署，暂不能上传。请先完成 README.md 中的 Supabase 设置。", "error");
       return;
     }
     for (const file of files) {
@@ -406,17 +408,40 @@
   function updateCloudStatus() {
     const status = $("#cloud-status");
     const note = $("#file-privacy-note");
-    if (cloudConfigured) {
-      status.textContent = "云端私有收件箱已配置";
+    if (cloudBackendReady) {
+      status.textContent = "云端私有收件箱已启用";
       status.className = "cloud-status cloud-ready";
       note.textContent = "文件上传至 Supabase 私有收件箱，店内查看需店主 PIN；云端按中国时区每天 00:00 自动清理前一天文件。";
+    } else if (cloudConfigured) {
+      status.textContent = "前端已配置，云端后端待部署";
+      status.className = "cloud-status cloud-unconfigured";
+      note.textContent = "公开配置已填写，但 Supabase 数据库、Edge Function 或 Cron 尚未部署；暂时不能上传或查看收件箱。";
     } else {
       status.textContent = "云端服务待配置";
       status.className = "cloud-status cloud-unconfigured";
       note.textContent = "云端服务尚未配置；完成 Supabase 设置后才能扫码上传到店内收件箱。当前不会保存或传输所选文件。";
     }
-    $("#choose-files").disabled = !cloudConfigured;
-    $("#inbox-open").disabled = !cloudConfigured;
+    $("#choose-files").disabled = !cloudConfigured || !cloudBackendReady;
+    $("#inbox-open").disabled = !cloudConfigured || !cloudBackendReady;
+  }
+
+  async function probeCloudBackend() {
+    if (!cloudConfigured) return;
+    try {
+      const response = await fetch(cloudFunctionUrl(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": cloud.publishableKey,
+          "Authorization": `Bearer ${cloud.publishableKey}`
+        },
+        body: JSON.stringify({ action: "noop" })
+      });
+      cloudBackendReady = response.status !== 404;
+    } catch {
+      cloudBackendReady = false;
+    }
+    updateCloudStatus();
   }
 
   function formatFileSize(size) {
@@ -1021,7 +1046,8 @@
     updateTodayLabel();
     activeFileDate = chinaDateKey(new Date());
     updateCloudStatus();
-    setInboxStatus(cloudConfigured ? "输入店主 PIN 查看今日上传文件。" : "云端服务尚未配置。");
+    probeCloudBackend();
+    setInboxStatus(cloudBackendReady ? "输入店主 PIN 查看今日上传文件。" : (cloudConfigured ? "云端后端待部署，暂不能查看收件箱。" : "云端服务尚未配置。"));
     renderKeywordHint();
     renderEstimate();
     renderLedger();

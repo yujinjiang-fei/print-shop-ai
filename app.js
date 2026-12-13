@@ -3,6 +3,11 @@
 
   const pricing = window.PRINT_SHOP_PRICING;
   const STORAGE_KEY = "print-shop-desk-v1";
+  const MAX_FILE_SIZE = 30 * 1024 * 1024;
+  const cloud = window.PRINT_SHOP_CLOUD || {};
+  const cloudConfigured = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cloud.supabaseUrl || "") &&
+    typeof cloud.publishableKey === "string" && cloud.publishableKey.length > 10;
+  const uploadOnlyMode = new URLSearchParams(window.location.search).get("upload") === "1";
   const keywordRules = [
     { label: "简历 / 合同 / 文档", words: ["简历", "合同", "文档", "作业", "试卷", "报告"], paperId: "a4-standard", inkId: "mono", suggestion: "常见选择：A4 普通纸、黑白打印" },
     { label: "证件 / 身份证", words: ["身份证", "证件", "准考证"], paperId: "a4-standard", inkId: "mono", suggestion: "常见选择：A4 普通纸、黑白打印（请按实际版式确认）" },
@@ -14,14 +19,29 @@
   const form = $("#quote-form");
   let state;
   let activeDate = localDateKey(new Date());
+  let activeFileDate = chinaDateKey(new Date());
   let selectedDate = activeDate;
   let noticeTimer;
+  let uploadedFiles = [];
+  let selectedFileIds = new Set();
+  let speechRecognition;
 
   function localDateKey(date) {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, "0");
     const day = String(date.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
+  }
+
+  function chinaDateKey(date) {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
   }
 
   function createDay() {
@@ -68,10 +88,13 @@
 
   function getFormValues() {
     const quantity = Number($("#quantity").value);
-    const pagesPerCopy = Number($("#pages-per-copy").value);
     const paper = pricing.papers.find((item) => item.id === $("#paper-type").value);
     const ink = pricing.inks.find((item) => item.id === $('input[name="ink"]:checked').value);
     const doubleSided = $('input[name="sides"]:checked').value === "double";
+    const documents = uploadedFiles.filter((file) => selectedFileIds.has(file.id));
+    const textPageCount = parsePageCount($("#print-description").value);
+    const filePageCount = documents.reduce((total, file) => total + file.pages, 0);
+    const pagesPerSet = textPageCount || filePageCount || 1;
     const supplies = pricing.supplies.map((item) => ({
       id: item.id,
       quantity: Number($(`#supply-${item.id}`).value)
@@ -80,7 +103,8 @@
     return {
       description: $("#print-description").value.trim(),
       quantity,
-      pagesPerCopy,
+      pagesPerSet,
+      documents,
       paper,
       ink,
       doubleSided,
@@ -88,9 +112,28 @@
     };
   }
 
+  function parsePageCount(description) {
+    const match = description.match(/(\d{1,3}|一百|[一二两三四五六七八九十]+)\s*(?:页|面)/);
+    if (!match) return 0;
+    if (/^\d+$/.test(match[1])) return Number(match[1]);
+    if (match[1] === "一百") return 100;
+    const digits = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+    if (match[1] === "十") return 10;
+    const parts = match[1].split("十");
+    if (parts.length === 1) return digits[parts[0]] || 0;
+    return (digits[parts[0]] || 1) * 10 + (digits[parts[1]] || 0);
+  }
+
   function calculate(values) {
-    const printedPages = values.quantity * values.pagesPerCopy;
-    const paperSheets = values.quantity * (values.doubleSided ? Math.ceil(values.pagesPerCopy / 2) : values.pagesPerCopy);
+    const documentPages = values.documents.length
+      ? values.documents.map((file) => file.pages)
+      : [values.pagesPerSet];
+    const printedPagesPerSet = values.pagesPerSet;
+    const sheetsPerSet = values.documents.length && !parsePageCount(values.description)
+      ? documentPages.reduce((total, pages) => total + (values.doubleSided ? Math.ceil(pages / 2) : pages), 0)
+      : values.doubleSided ? Math.ceil(printedPagesPerSet / 2) : printedPagesPerSet;
+    const printedPages = values.quantity * printedPagesPerSet;
+    const paperSheets = values.quantity * sheetsPerSet;
     const paperCost = paperSheets * values.paper.pricePerSheet;
     const printCost = printedPages * values.ink.pricePerSide;
     const supplyCost = values.supplies.reduce((total, selected) => {
@@ -100,6 +143,7 @@
     return {
       printedPages,
       paperSheets,
+      printedPagesPerSet,
       paperCost,
       printCost,
       supplyCost,
@@ -116,12 +160,335 @@
     });
   }
 
+  function getZipDirectory(buffer) {
+    const view = new DataView(buffer);
+    const minimumOffset = Math.max(0, view.byteLength - 65557);
+    let endOffset = -1;
+    for (let offset = view.byteLength - 22; offset >= minimumOffset; offset -= 1) {
+      if (view.getUint32(offset, true) === 0x06054b50) {
+        endOffset = offset;
+        break;
+      }
+    }
+    if (endOffset < 0) return [];
+    const entryCount = view.getUint16(endOffset + 10, true);
+    let offset = view.getUint32(endOffset + 16, true);
+    const decoder = new TextDecoder();
+    const entries = [];
+    for (let index = 0; index < entryCount && offset + 46 <= view.byteLength; index += 1) {
+      if (view.getUint32(offset, true) !== 0x02014b50) break;
+      const method = view.getUint16(offset + 10, true);
+      const compressedSize = view.getUint32(offset + 20, true);
+      const nameLength = view.getUint16(offset + 28, true);
+      const extraLength = view.getUint16(offset + 30, true);
+      const commentLength = view.getUint16(offset + 32, true);
+      const localOffset = view.getUint32(offset + 42, true);
+      const name = decoder.decode(new Uint8Array(buffer, offset + 46, nameLength));
+      entries.push({ name, method, compressedSize, localOffset });
+      offset += 46 + nameLength + extraLength + commentLength;
+    }
+    return entries;
+  }
+
+  async function readZipEntryText(buffer, entry) {
+    const view = new DataView(buffer);
+    const offset = entry.localOffset;
+    if (view.getUint32(offset, true) !== 0x04034b50) return "";
+    const nameLength = view.getUint16(offset + 26, true);
+    const extraLength = view.getUint16(offset + 28, true);
+    const start = offset + 30 + nameLength + extraLength;
+    const compressed = new Uint8Array(buffer, start, entry.compressedSize);
+    if (entry.method === 0) return new TextDecoder().decode(compressed);
+    if (entry.method !== 8 || !window.DecompressionStream) return "";
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Response(stream).text();
+  }
+
+  async function inspectFile(file) {
+    const extension = file.name.split(".").pop().toLowerCase();
+    if (file.type.startsWith("image/")) {
+      return { pages: 1, pageNote: "图片按 1 页估算" };
+    }
+    if (extension === "pdf") {
+      const source = new TextDecoder("latin1").decode(await file.arrayBuffer());
+      const pageObjects = source.match(/\/Type\s*\/Page\b/g);
+      const pageTreeCounts = [...source.matchAll(/\/Type\s*\/Pages\b[\s\S]{0,800}?\/Count\s+(\d+)/g)]
+        .map((match) => Number(match[1]));
+      const pages = Math.max(pageObjects ? pageObjects.length : 0, ...pageTreeCounts, 0);
+      return pages
+        ? { pages, pageNote: `PDF 自动识别 ${pages} 页` }
+        : { pages: 1, pageNote: "PDF 页数未能自动识别，暂按 1 页估算；可在描述中说出页数" };
+    }
+    if (["docx", "xlsx", "pptx"].includes(extension)) {
+      try {
+        const buffer = await file.arrayBuffer();
+        const entries = getZipDirectory(buffer);
+        if (extension === "docx") {
+          const properties = entries.find((entry) => entry.name === "docProps/app.xml");
+          const xml = properties ? await readZipEntryText(buffer, properties) : "";
+          const pages = Number(xml.match(/<Pages>(\d+)<\/Pages>/i)?.[1]) || 1;
+          return {
+            pages,
+            pageNote: pages > 1 ? `Word 文档属性显示 ${pages} 页` : "Word 页数属性可能缺失，暂按 1 页估算"
+          };
+        }
+        if (extension === "pptx") {
+          const slides = entries.filter((entry) => /^ppt\/slides\/slide\d+\.xml$/i.test(entry.name)).length;
+          return { pages: Math.max(slides, 1), pageNote: `按 ${Math.max(slides, 1)} 张幻灯片估算` };
+        }
+        const workbook = entries.find((entry) => entry.name === "xl/workbook.xml");
+        const xml = workbook ? await readZipEntryText(buffer, workbook) : "";
+        const sheets = (xml.match(/<sheet\b/g) || []).length;
+        return { pages: Math.max(sheets, 1), pageNote: `按 ${Math.max(sheets, 1)} 个工作表估算，实际分页以打印预览为准` };
+      } catch {
+        return { pages: 1, pageNote: "文件页数未能读取，暂按 1 页估算；可在描述中说出页数" };
+      }
+    }
+    return { pages: 1, pageNote: "旧版 Office 文件暂按 1 页估算；可在描述中说出页数" };
+  }
+
+  function cloudFunctionUrl() {
+    return `${cloud.supabaseUrl}/functions/v1/${cloud.functionName || "print-shop-files"}`;
+  }
+
+  async function cloudJson(action, values = {}) {
+    if (!cloudConfigured) throw new Error("云端文件服务尚未配置，请联系店主完成 Supabase 设置。");
+    const response = await fetch(cloudFunctionUrl(), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": cloud.publishableKey,
+        "Authorization": `Bearer ${cloud.publishableKey}`
+      },
+      body: JSON.stringify({ action, ...values })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `云端请求失败（${response.status}）`);
+    return result;
+  }
+
+  function setInboxStatus(message, isError = false) {
+    const status = $("#inbox-status");
+    status.textContent = message;
+    status.classList.toggle("inbox-error", isError);
+  }
+
+  async function handleFileSelection(event) {
+    const files = [...event.target.files];
+    event.target.value = "";
+    let added = 0;
+    if (!cloudConfigured) {
+      showNotice("云端服务尚未配置，暂不能上传。请完成 README.md 中的 Supabase 设置。", "error");
+      return;
+    }
+    for (const file of files) {
+      if (file.size > MAX_FILE_SIZE) {
+        showNotice(`${file.name} 超过 30 MB，未上传。`, "error");
+        continue;
+      }
+      try {
+        const estimate = await inspectFile(file);
+        const prepared = await cloudJson("prepare", {
+          name: file.name,
+          size: file.size,
+          contentType: file.type || "application/octet-stream",
+          pageCount: estimate.pages,
+          pageNote: estimate.pageNote
+        });
+        const uploadUrl = `${cloud.supabaseUrl}/storage/v1/object/upload/sign/${cloud.bucket || "print-shop-inbox"}/${encodePath(prepared.path)}?token=${encodeURIComponent(prepared.token)}`;
+        const uploadBody = new FormData();
+        uploadBody.append("cacheControl", "3600");
+        uploadBody.append("", file);
+        const uploadResponse = await fetch(uploadUrl, {
+          method: "PUT",
+          headers: {
+            "apikey": cloud.publishableKey,
+            "Authorization": `Bearer ${cloud.publishableKey}`,
+            "x-upsert": "false"
+          },
+          body: uploadBody
+        });
+        if (!uploadResponse.ok) throw new Error("云端文件上传失败，请检查网络后重试。");
+        const result = await cloudJson("confirm", { path: prepared.path });
+        const record = {
+          id: result.file.path,
+          path: result.file.path,
+          dateKey: result.file.dateKey,
+          name: result.file.name,
+          size: result.file.size,
+          type: result.file.contentType,
+          pages: result.file.pages,
+          pageNote: result.file.pageNote
+        };
+        uploadedFiles.push(record);
+        selectedFileIds.add(record.id);
+        added += 1;
+      } catch (error) {
+        showNotice(`上传 ${file.name} 失败：${error.message}`, "error");
+      }
+    }
+    renderUploadedFiles();
+    renderEstimate();
+    renderKeywordHint();
+    if (added) showNotice(`已将 ${added} 个文件安全上传到云端收件箱。`, "success");
+  }
+
+  function renderUploadedFiles() {
+    const container = $("#uploaded-files");
+    container.replaceChildren();
+    container.hidden = uploadedFiles.length === 0;
+    if (!uploadedFiles.length) return;
+
+    const heading = document.createElement("div");
+    heading.className = "uploaded-files-heading";
+    const title = document.createElement("strong");
+    title.textContent = `已选打印文件（${uploadedFiles.length}）`;
+    const selected = document.createElement("span");
+    selected.textContent = `已选 ${selectedFileIds.size} 个`;
+    heading.append(title, selected);
+    container.append(heading);
+
+    uploadedFiles.forEach((file) => {
+      const row = document.createElement("div");
+      row.className = "uploaded-file-row";
+      const label = document.createElement("label");
+      label.className = "uploaded-file-select";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = selectedFileIds.has(file.id);
+      checkbox.dataset.fileId = file.id;
+      const details = document.createElement("span");
+      details.className = "uploaded-file-details";
+      const name = document.createElement("strong");
+      name.textContent = file.name;
+      const meta = document.createElement("small");
+      meta.textContent = `${file.pages} 页 · ${file.pageNote}`;
+      details.append(name, meta);
+      label.append(checkbox, details);
+
+      const actions = document.createElement("span");
+      actions.className = "uploaded-file-actions";
+      const download = document.createElement("button");
+      download.type = "button";
+      download.className = "file-action";
+      download.dataset.action = "download";
+      download.dataset.fileId = file.id;
+      download.textContent = "打开";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "file-action file-remove";
+      remove.dataset.action = "deselect";
+      remove.dataset.fileId = file.id;
+      remove.textContent = "取消选择";
+      actions.append(download, remove);
+      row.append(label, actions);
+      container.append(row);
+    });
+  }
+
+  function updatePageEstimate() {
+    const description = $("#print-description").value;
+    const values = getFormValues();
+    const explicit = parsePageCount(description);
+    const total = values.pagesPerSet;
+    const label = explicit
+      ? `按描述中的 ${explicit} 页估价${values.documents.length ? "（已覆盖文件页数）" : ""}`
+      : values.documents.length
+        ? `已选文件共 ${total} 页`
+        : "未选文件，默认按 1 页估价；也可在内容里说“2页”。";
+    $("#page-estimate").textContent = label;
+  }
+
+  function encodePath(path) {
+    return path.split("/").map(encodeURIComponent).join("/");
+  }
+
+  function updateCloudStatus() {
+    const status = $("#cloud-status");
+    const note = $("#file-privacy-note");
+    if (cloudConfigured) {
+      status.textContent = "云端私有收件箱已配置";
+      status.className = "cloud-status cloud-ready";
+      note.textContent = "文件上传至 Supabase 私有收件箱，店内查看需店主 PIN；云端按中国时区每天 00:00 自动清理前一天文件。";
+    } else {
+      status.textContent = "云端服务待配置";
+      status.className = "cloud-status cloud-unconfigured";
+      note.textContent = "云端服务尚未配置；完成 Supabase 设置后才能扫码上传到店内收件箱。当前不会保存或传输所选文件。";
+    }
+    $("#choose-files").disabled = !cloudConfigured;
+    $("#inbox-open").disabled = !cloudConfigured;
+  }
+
+  function formatFileSize(size) {
+    return size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function renderInbox(files) {
+    const container = $("#inbox-files");
+    container.replaceChildren();
+    if (!files.length) {
+      const empty = document.createElement("p");
+      empty.className = "inbox-empty";
+      empty.textContent = "今天还没有上传文件。";
+      container.append(empty);
+      return;
+    }
+    files.forEach((file) => {
+      const row = document.createElement("div");
+      row.className = "uploaded-file-row";
+      const label = document.createElement("label");
+      label.className = "uploaded-file-select";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.inboxFile = file.path;
+      checkbox.dataset.fileName = file.file_name;
+      checkbox.dataset.pages = String(file.page_count);
+      checkbox.dataset.pageNote = file.page_note;
+      checkbox.dataset.size = String(file.file_size);
+      checkbox.checked = selectedFileIds.has(file.path);
+      const details = document.createElement("span");
+      details.className = "uploaded-file-details";
+      const name = document.createElement("strong");
+      name.textContent = file.file_name;
+      const meta = document.createElement("small");
+      meta.textContent = `${file.page_count} 页 · ${file.page_note} · ${formatFileSize(Number(file.file_size))}`;
+      details.append(name, meta);
+      label.append(checkbox, details);
+
+      const actions = document.createElement("span");
+      actions.className = "uploaded-file-actions";
+      [["下载", "download"], ["删除", "delete"]].forEach(([labelText, action]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = action === "delete" ? "file-action file-remove" : "file-action";
+        button.dataset.inboxAction = action;
+        button.dataset.path = file.path;
+        button.textContent = labelText;
+        actions.append(button);
+      });
+      row.append(label, actions);
+      container.append(row);
+    });
+  }
+
+  async function refreshInbox(pin) {
+    setInboxStatus("正在读取今日收件箱…");
+    try {
+      const result = await cloudJson("inbox", { pin, operation: "list" });
+      renderInbox(result.files);
+      setInboxStatus(`今日 ${result.files.length} 个文件 · 只显示尚未过期的文件`);
+    } catch (error) {
+      setInboxStatus(error.message, true);
+      throw error;
+    }
+  }
+
   function setupControls() {
     const quantitySelect = $("#quantity");
     for (let count = 1; count <= 100; count += 1) {
       const option = document.createElement("option");
       option.value = String(count);
-      option.textContent = `${count} ${count === 1 ? "份 / 张" : "份 / 张"}`;
+      option.textContent = `${count} 份`;
       quantitySelect.append(option);
     }
 
@@ -248,6 +615,7 @@
       breakdown.append(row);
     });
     $("#add-order").disabled = result.total <= 0;
+    updatePageEstimate();
   }
 
   function dateLabel(date, includeWeekday) {
@@ -315,7 +683,9 @@
       total.textContent = money(order.total);
       top.append(title, total);
       const details = document.createElement("p");
-      details.textContent = `${order.quantity} 份 · 每份 ${order.pagesPerCopy} 页 · ${order.paperName} · ${order.inkName} ${order.doubleSided ? "双面" : "单面"}`;
+      const pagesPerSet = order.pagesPerSet || order.pagesPerCopy || 1;
+      const documentNames = (order.documents || []).map((file) => file.name).join("、");
+      details.textContent = `${order.quantity} 份 · 每份约 ${pagesPerSet} 页${documentNames ? ` · ${documentNames}` : ""} · ${order.paperName} · ${order.inkName} ${order.doubleSided ? "双面" : "单面"}`;
       const meta = document.createElement("div");
       meta.className = "order-meta";
       const time = document.createElement("span");
@@ -401,9 +771,10 @@
     const order = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       createdAt: new Date().toISOString(),
-      description: values.description,
+      description: values.description || values.documents.map((file) => file.name).join("、"),
       quantity: values.quantity,
-      pagesPerCopy: values.pagesPerCopy,
+      pagesPerSet: values.pagesPerSet,
+      documents: values.documents.map((file) => ({ id: file.id, name: file.name, pages: file.pages })),
       paperId: values.paper.id,
       paperName: values.paper.name,
       inkId: values.ink.id,
@@ -418,11 +789,12 @@
     const day = dayFor(selectedDate);
     day.orders.push(order);
     persistState();
+    selectedFileIds = new Set();
+    renderUploadedFiles();
     renderLedger();
     showNotice(`已将 ${money(order.total)} 加入今日账单。`, "success");
     $("#print-description").value = "";
     $("#quantity").value = "1";
-    $("#pages-per-copy").value = "1";
     $("#paper-type").value = "a4-standard";
     $('input[name="ink"][value="mono"]').checked = true;
     $('input[name="sides"][value="single"]').checked = true;
@@ -470,17 +842,192 @@
       renderLedger();
       showNotice("日期已更新，已切换到新的一天；之前的账单仍保留在历史记录中。", "info");
     }
+    const todayForFiles = chinaDateKey(new Date());
+    if (todayForFiles !== activeFileDate) {
+      activeFileDate = todayForFiles;
+      uploadedFiles = [];
+      selectedFileIds.clear();
+      renderUploadedFiles();
+      $("#inbox-files").replaceChildren();
+      setInboxStatus("已切换到中国时区新的一天。重新打开收件箱查看今日文件；过期文件由云端自动清理。");
+      renderEstimate();
+      renderKeywordHint();
+    }
   }
 
-  function initialize() {
+  function initializeSpeechInput() {
+    const button = $("#speech-button");
+    const buttonLabel = $("#speech-button-label");
+    const status = $("#speech-status");
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      button.disabled = true;
+      status.textContent = "此浏览器暂不支持语音识别；可使用系统键盘的麦克风输入或直接打字。";
+      return;
+    }
+    speechRecognition = new Recognition();
+    speechRecognition.lang = "zh-CN";
+    speechRecognition.continuous = false;
+    speechRecognition.interimResults = true;
+    let startingText = "";
+
+    speechRecognition.onstart = () => {
+      button.setAttribute("aria-pressed", "true");
+      buttonLabel.textContent = "正在听…点此停止";
+      button.classList.add("is-listening");
+      status.textContent = "请说打印内容、份数和页数，例如“黑白简历两份，每份两页”。";
+    };
+    speechRecognition.onresult = (event) => {
+      let transcript = "";
+      for (let index = 0; index < event.results.length; index += 1) {
+        transcript += event.results[index][0].transcript;
+      }
+      if (transcript) {
+        $("#print-description").value = `${startingText}${startingText ? "，" : ""}${transcript}`.slice(0, 500);
+        $("#print-description").dispatchEvent(new Event("input", { bubbles: true }));
+        const quantity = transcript.match(/(一百|九十|八十|七十|六十|五十|四十|三十|二十|十[一二三四五六七八九]?|[一二两三四五六七八九]十[一二三四五六七八九]?|\d{1,3})\s*(?:份|本|张)/);
+        if (quantity) {
+          const number = parsePageCount(`${quantity[1]}页`) || Number(quantity[1]);
+          if (number >= 1 && number <= 100) {
+            $("#quantity").value = String(number);
+            $("#quantity").dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      }
+    };
+    speechRecognition.onerror = (event) => {
+      const messages = {
+        "not-allowed": "麦克风权限被拒绝，请在浏览器设置中允许后重试。",
+        "no-speech": "没有听到语音，请再试一次或直接打字。",
+        "network": "浏览器语音服务暂不可用，请稍后重试或直接打字。"
+      };
+      status.textContent = messages[event.error] || `语音输入失败（${event.error}），可直接打字。`;
+    };
+    speechRecognition.onend = () => {
+      button.setAttribute("aria-pressed", "false");
+      buttonLabel.textContent = "点击语音输入";
+      button.classList.remove("is-listening");
+    };
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-pressed") === "true") {
+        speechRecognition.stop();
+        return;
+      }
+      startingText = $("#print-description").value.trim();
+      try {
+        speechRecognition.start();
+      } catch (error) {
+        status.textContent = `无法启动语音输入：${error.message}`;
+      }
+    });
+  }
+
+  function initializeFileControls() {
+    $("#choose-files").addEventListener("click", () => $("#file-picker").click());
+    $("#file-picker").addEventListener("change", handleFileSelection);
+    $("#uploaded-files").addEventListener("change", (event) => {
+      const checkbox = event.target.closest("input[data-file-id]");
+      if (!checkbox) return;
+      if (checkbox.checked) selectedFileIds.add(checkbox.dataset.fileId);
+      else selectedFileIds.delete(checkbox.dataset.fileId);
+      renderUploadedFiles();
+      renderEstimate();
+      renderKeywordHint();
+    });
+    $("#uploaded-files").addEventListener("click", async (event) => {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const file = uploadedFiles.find((item) => item.id === button.dataset.fileId);
+      if (!file) return;
+      if (button.dataset.action === "deselect") {
+        selectedFileIds.delete(file.id);
+        renderUploadedFiles();
+        renderEstimate();
+        renderKeywordHint();
+      }
+    });
+    $("#inbox-open").addEventListener("click", () => {
+      const pin = $("#inbox-pin").value;
+      if (!pin) {
+        setInboxStatus("请输入店主 PIN。", true);
+        return;
+      }
+      refreshInbox(pin).catch(() => {});
+    });
+    $("#inbox-files").addEventListener("click", async (event) => {
+      const button = event.target.closest("button[data-inbox-action]");
+      if (!button) return;
+      const action = button.dataset.inboxAction;
+      const path = button.dataset.path;
+      const pin = $("#inbox-pin").value;
+      if (!pin) {
+        setInboxStatus("请输入店主 PIN 后再操作。", true);
+        return;
+      }
+      try {
+        if (action === "download") {
+          const result = await cloudJson("inbox", { pin, operation: "download", path });
+          window.location.assign(result.url);
+          return;
+        }
+        if (action === "delete") {
+          await cloudJson("inbox", { pin, operation: "delete", path });
+          await refreshInbox(pin);
+          uploadedFiles = uploadedFiles.filter((file) => file.id !== path);
+          selectedFileIds.delete(path);
+          renderUploadedFiles();
+          renderEstimate();
+        }
+      } catch (error) {
+        setInboxStatus(error.message, true);
+      }
+    });
+    $("#inbox-files").addEventListener("change", (event) => {
+      const checkbox = event.target.closest("input[data-inbox-file]");
+      if (!checkbox) return;
+      const fileId = checkbox.dataset.inboxFile;
+      if (checkbox.checked && !uploadedFiles.some((file) => file.id === fileId)) {
+        uploadedFiles.push({
+          id: fileId,
+          path: fileId,
+          name: checkbox.dataset.fileName,
+          pages: Number(checkbox.dataset.pages) || 1,
+          pageNote: checkbox.dataset.pageNote,
+          dateKey: chinaDateKey(new Date()),
+          size: Number(checkbox.dataset.size) || 0
+        });
+      }
+      if (checkbox.checked) selectedFileIds.add(fileId);
+      else selectedFileIds.delete(checkbox.dataset.inboxFile);
+      renderUploadedFiles();
+      renderEstimate();
+      renderKeywordHint();
+    });
+  }
+
+  async function initialize() {
+    if (uploadOnlyMode) {
+      document.body.classList.add("upload-mode");
+      document.title = "扫码上传文件 · 小店打印台";
+      $("#upload-title").textContent = "选择要打印的文件";
+      $("#upload-instructions").textContent = "扫码已打开上传页。再点下方按钮，从手机选择文件。";
+      $("#choose-files").firstChild.textContent = "从手机选择文件 ";
+      $("#upload-mode-back").hidden = false;
+    }
     setupControls();
     state = loadState();
     dayFor(selectedDate);
     persistState();
     updateTodayLabel();
+    activeFileDate = chinaDateKey(new Date());
+    updateCloudStatus();
+    setInboxStatus(cloudConfigured ? "输入店主 PIN 查看今日上传文件。" : "云端服务尚未配置。");
     renderKeywordHint();
     renderEstimate();
     renderLedger();
+    initializeSpeechInput();
+    initializeFileControls();
+    if (uploadOnlyMode) $("#choose-files").focus({ preventScroll: true });
 
     form.addEventListener("input", () => {
       renderEstimate();
@@ -503,5 +1050,7 @@
     window.setInterval(checkDateRollover, 60000);
   }
 
-  initialize();
+  initialize().catch((error) => {
+    showNotice(`原型初始化失败：${error.message}`, "error");
+  });
 })();

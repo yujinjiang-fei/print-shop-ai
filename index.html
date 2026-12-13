@@ -7,6 +7,7 @@
   <title>小店打印台 · 报价与日结</title>
   <link rel="stylesheet" href="styles.css">
   <script src="pricing.js" defer></script>
+  <script src="cloud-config.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -36,6 +37,35 @@
 
       <div class="workspace-grid">
         <section class="panel quote-panel" aria-labelledby="quote-title">
+          <section class="upload-panel" aria-labelledby="upload-title">
+            <div class="upload-copy">
+              <p class="eyebrow">QUICK FILE PICK</p>
+              <h2 id="upload-title">扫码或直接选择打印文件</h2>
+              <p id="upload-instructions">扫码进入独立上传页，再点按钮选择文件；也可直接从当前设备选择。</p>
+              <button id="choose-files" class="secondary-button upload-button" type="button">选择文件 <span aria-hidden="true">↑</span></button>
+              <a id="upload-mode-back" class="upload-mode-back" href="./" hidden>返回报价与账单</a>
+              <input id="file-picker" class="sr-only" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,image/*" multiple>
+              <small>支持 PDF、图片及常见 Office 文件，单个文件最大 30 MB</small>
+              <span id="cloud-status" class="cloud-status">正在检查云端服务…</span>
+            </div>
+            <figure class="upload-qr">
+              <img src="assets/upload-qr.png" alt="扫码打开小店打印台并选择文件">
+              <figcaption>扫码直达文件页</figcaption>
+            </figure>
+          </section>
+          <p id="file-privacy-note" class="local-file-note">云端文件进入私有收件箱，只有店主 PIN 可查看；顾客扫码可免登录上传。文件按中国时区每天 00:00 清除前一天的文件。</p>
+          <div id="uploaded-files" class="uploaded-files" aria-live="polite"></div>
+          <details id="inbox-panel" class="inbox-panel">
+            <summary>店内收件箱 <span>仅店主 PIN 可查看</span></summary>
+            <div class="inbox-controls">
+              <label class="sr-only" for="inbox-pin">店主 PIN</label>
+              <input id="inbox-pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="32" placeholder="输入店主 PIN">
+              <button id="inbox-open" class="secondary-button" type="button">查看今日文件</button>
+            </div>
+            <p id="inbox-status" class="inbox-status" aria-live="polite">扫码上传的文件会显示在收件箱中。</p>
+            <div id="inbox-files" class="inbox-files" aria-live="polite"></div>
+          </details>
+
           <div class="panel-heading">
             <div>
               <p class="eyebrow">NEW ORDER</p>
@@ -45,8 +75,14 @@
           </div>
 
           <form id="quote-form">
-            <label class="field-label" for="print-description">要打印什么？</label>
-            <textarea id="print-description" rows="3" maxlength="500" placeholder="例如：A4简历 2页，黑白打印"></textarea>
+            <div class="description-label-row">
+              <label class="field-label" for="print-description">要打印什么？</label>
+              <button id="speech-button" class="speech-button" type="button" aria-pressed="false">
+                <span aria-hidden="true">🎙</span> <span id="speech-button-label">点击语音输入</span>
+              </button>
+            </div>
+            <textarea id="print-description" rows="3" maxlength="500" placeholder="例如：这份简历黑白打印 2 份；也可以点右边直接说"></textarea>
+            <p id="speech-status" class="speech-status" aria-live="polite">语音输入需浏览器支持并允许麦克风；也可直接打字。</p>
             <div id="keyword-hint" class="keyword-hint" aria-live="polite">
               <span class="hint-icon" aria-hidden="true">✦</span>
               输入内容后，这里会显示关键词建议
@@ -54,16 +90,10 @@
 
             <div class="form-grid">
               <label class="field">
-                <span class="field-label">打印几份 / 张 <span class="required-mark">必选</span></span>
+                <span class="field-label">打印几份 <span class="required-mark">必选</span></span>
                 <select id="quantity" aria-label="打印数量"></select>
               </label>
-              <label class="field">
-                <span class="field-label">每份页数</span>
-                <select id="pages-per-copy" aria-label="每份页数">
-                  <option value="1">1 页</option>
-                  <option value="2">2 页</option>
-                </select>
-              </label>
+              <p id="page-estimate" class="page-estimate">未选文件，默认按 1 页估价；也可在内容里说“2页”。</p>
             </div>
 
             <label class="field">
@@ -121,7 +151,7 @@
             <div class="ledger-stats">
               <div class="stat-card"><span>销售额</span><strong id="stat-sales">¥0.00</strong></div>
               <div class="stat-card"><span>订单数</span><strong id="stat-orders">0</strong></div>
-              <div class="stat-card"><span>打印页数</span><strong id="stat-pages">0</strong></div>
+              <div class="stat-card"><span>打印面数</span><strong id="stat-pages">0</strong></div>
             </div>
 
             <div class="order-list-heading">

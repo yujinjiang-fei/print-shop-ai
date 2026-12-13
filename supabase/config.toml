@@ -1,0 +1,2 @@
+[functions.print-shop-files]
+verify_jwt = false

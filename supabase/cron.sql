@@ -1,7 +1,7 @@
 -- Run after deploying the print-shop-files function.
 -- Store the Edge Function URL and CRON_SECRET in Supabase Vault first:
 -- select vault.create_secret(
---   'https://YOUR_PROJECT_REF.supabase.co/functions/v1/print-shop-files',
+--   'https://cdxisukyvxgharastunx.supabase.co/functions/v1/print-shop-files',
 --   'print_shop_cleanup_url'
 -- );
 -- select vault.create_secret('YOUR_CRON_SECRET', 'print_shop_cleanup_secret');

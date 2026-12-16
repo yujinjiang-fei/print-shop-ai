@@ -75,14 +75,8 @@
           </div>
 
           <form id="quote-form">
-            <div class="description-label-row">
-              <label class="field-label" for="print-description">要打印什么？</label>
-              <button id="speech-button" class="speech-button" type="button" aria-pressed="false">
-                <span aria-hidden="true">🎙</span> <span id="speech-button-label">点击语音输入</span>
-              </button>
-            </div>
-            <textarea id="print-description" rows="3" maxlength="500" placeholder="例如：这份简历黑白打印 2 份；也可以点右边直接说"></textarea>
-            <p id="speech-status" class="speech-status" aria-live="polite">语音输入需浏览器支持并允许麦克风；也可直接打字。</p>
+            <label class="field-label" for="print-description">要打印什么？</label>
+            <textarea id="print-description" rows="3" maxlength="500" placeholder="例如：这份简历黑白打印 2 份"></textarea>
             <div id="keyword-hint" class="keyword-hint" aria-live="polite">
               <span class="hint-icon" aria-hidden="true">✦</span>
               输入内容后，这里会显示关键词建议
@@ -131,6 +125,7 @@
             </div>
             <div id="estimate-breakdown" class="estimate-breakdown"></div>
             <button id="add-order" class="primary-button" type="button">加入今日账单 <span aria-hidden="true">→</span></button>
+            <button id="print-order" class="print-button" type="button">打印</button>
             <p class="estimate-footnote">估价按上方选项和示例费率计算；请与顾客确认后记账。</p>
           </section>
         </section>
@@ -191,5 +186,12 @@
       <footer class="page-footer">数据仅保存在当前浏览器设备 · 换设备或清除浏览器数据后不会同步</footer>
     </main>
   </div>
+  <dialog id="print-dialog" class="print-dialog" aria-labelledby="print-dialog-title">
+    <div class="print-dialog-content">
+      <span class="print-dialog-icon" aria-hidden="true">✓</span>
+      <h2 id="print-dialog-title">打印成功，请到打印机前等待取件！</h2>
+      <button id="print-dialog-close" class="primary-button" type="button">知道了</button>
+    </div>
+  </dialog>
 </body>
 </html>

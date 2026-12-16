@@ -24,7 +24,6 @@
   let noticeTimer;
   let uploadedFiles = [];
   let selectedFileIds = new Set();
-  let speechRecognition;
   let cloudBackendReady = false;
 
   function localDateKey(date) {
@@ -880,73 +879,6 @@
     }
   }
 
-  function initializeSpeechInput() {
-    const button = $("#speech-button");
-    const buttonLabel = $("#speech-button-label");
-    const status = $("#speech-status");
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) {
-      button.disabled = true;
-      status.textContent = "此浏览器暂不支持语音识别；可使用系统键盘的麦克风输入或直接打字。";
-      return;
-    }
-    speechRecognition = new Recognition();
-    speechRecognition.lang = "zh-CN";
-    speechRecognition.continuous = false;
-    speechRecognition.interimResults = true;
-    let startingText = "";
-
-    speechRecognition.onstart = () => {
-      button.setAttribute("aria-pressed", "true");
-      buttonLabel.textContent = "正在听…点此停止";
-      button.classList.add("is-listening");
-      status.textContent = "请说打印内容、份数和页数，例如“黑白简历两份，每份两页”。";
-    };
-    speechRecognition.onresult = (event) => {
-      let transcript = "";
-      for (let index = 0; index < event.results.length; index += 1) {
-        transcript += event.results[index][0].transcript;
-      }
-      if (transcript) {
-        $("#print-description").value = `${startingText}${startingText ? "，" : ""}${transcript}`.slice(0, 500);
-        $("#print-description").dispatchEvent(new Event("input", { bubbles: true }));
-        const quantity = transcript.match(/(一百|九十|八十|七十|六十|五十|四十|三十|二十|十[一二三四五六七八九]?|[一二两三四五六七八九]十[一二三四五六七八九]?|\d{1,3})\s*(?:份|本|张)/);
-        if (quantity) {
-          const number = parsePageCount(`${quantity[1]}页`) || Number(quantity[1]);
-          if (number >= 1 && number <= 100) {
-            $("#quantity").value = String(number);
-            $("#quantity").dispatchEvent(new Event("change", { bubbles: true }));
-          }
-        }
-      }
-    };
-    speechRecognition.onerror = (event) => {
-      const messages = {
-        "not-allowed": "麦克风权限被拒绝，请在浏览器设置中允许后重试。",
-        "no-speech": "没有听到语音，请再试一次或直接打字。",
-        "network": "浏览器语音服务暂不可用，请稍后重试或直接打字。"
-      };
-      status.textContent = messages[event.error] || `语音输入失败（${event.error}），可直接打字。`;
-    };
-    speechRecognition.onend = () => {
-      button.setAttribute("aria-pressed", "false");
-      buttonLabel.textContent = "点击语音输入";
-      button.classList.remove("is-listening");
-    };
-    button.addEventListener("click", () => {
-      if (button.getAttribute("aria-pressed") === "true") {
-        speechRecognition.stop();
-        return;
-      }
-      startingText = $("#print-description").value.trim();
-      try {
-        speechRecognition.start();
-      } catch (error) {
-        status.textContent = `无法启动语音输入：${error.message}`;
-      }
-    });
-  }
-
   function initializeFileControls() {
     $("#choose-files").addEventListener("click", () => $("#file-picker").click());
     $("#file-picker").addEventListener("change", handleFileSelection);
@@ -1051,7 +983,6 @@
     renderKeywordHint();
     renderEstimate();
     renderLedger();
-    initializeSpeechInput();
     initializeFileControls();
     if (uploadOnlyMode) $("#choose-files").focus({ preventScroll: true });
 
@@ -1064,6 +995,12 @@
       renderKeywordHint();
     });
     $("#add-order").addEventListener("click", addOrder);
+    $("#print-order").addEventListener("click", () => {
+      const dialog = $("#print-dialog");
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else window.alert("打印成功，请到打印机前等待取件！");
+    });
+    $("#print-dialog-close").addEventListener("click", () => $("#print-dialog").close());
     $("#closeout-button").addEventListener("click", saveCloseout);
     $("#ledger-date").addEventListener("change", (event) => {
       selectedDate = event.target.value;

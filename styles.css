@@ -68,8 +68,10 @@ select:focus, textarea:focus { border-color: #8a9df1; box-shadow: 0 0 0 3px rgba
 .upload-copy h2 { margin: 0; color: #2f3d58; font-size: 15px; }
 .upload-copy p { margin: 5px 0 10px; color: #77849b; font-size: 10px; line-height: 1.5; }
 .upload-copy small { display: block; margin-top: 7px; color: #929db0; font-size: 9px; line-height: 1.5; }
-.upload-button { width: auto; min-height: 36px; padding: 0 12px; }
-.upload-button:disabled, .inbox-controls button:disabled { opacity: .48; cursor: not-allowed; }
+.upload-button { position: relative; width: auto; min-height: 44px; padding: 0 12px; cursor: pointer; }
+.upload-button[aria-disabled="true"], .inbox-controls button:disabled { opacity: .48; cursor: not-allowed; }
+.file-picker-overlay { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.upload-button[aria-disabled="true"] .file-picker-overlay { pointer-events: none; }
 .cloud-status { display: block; width: fit-content; margin-top: 8px; padding: 4px 7px; border-radius: 6px; font-size: 9px; font-weight: 700; }
 .cloud-ready { color: #238263; background: #eaf8f2; }
 .cloud-unconfigured { color: #9c7430; background: #fff5df; }
@@ -141,13 +143,7 @@ select:focus, textarea:focus { border-color: #8a9df1; box-shadow: 0 0 0 3px rgba
 .primary-button { width: 100%; color: #fff; background: var(--blue); box-shadow: 0 5px 12px rgba(70,103,232,.2); }
 .primary-button:hover:not(:disabled) { background: var(--blue-dark); transform: translateY(-1px); }
 .primary-button:disabled { opacity: .5; cursor: not-allowed; }
-.print-button { width: 100%; min-height: 44px; margin-top: 9px; border: 1px solid #dfe5fa; border-radius: 9px; color: #4057c4; background: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
-.print-button:active { background: #eef2ff; }
-.print-dialog { width: min(calc(100% - 32px), 360px); margin: auto; padding: 0; border: 0; border-radius: 16px; color: #354363; box-shadow: 0 18px 60px rgba(31, 43, 74, .24); }
-.print-dialog::backdrop { background: rgba(31, 43, 74, .42); }
-.print-dialog-content { display: grid; justify-items: center; gap: 14px; padding: 24px 20px 20px; text-align: center; }
-.print-dialog-icon { display: grid; width: 54px; height: 54px; place-items: center; border-radius: 50%; color: #fff; background: #4c74db; font-size: 28px; font-weight: 800; }
-.print-dialog h2 { max-width: 280px; margin: 0 0 4px; font-size: 17px; line-height: 1.55; }
+.print-button { margin-top: 9px; }
 .estimate-footnote { margin: 9px 0 0; color: #929db0; text-align: center; font-size: 9px; line-height: 1.6; }
 
 .ledger-heading { margin-bottom: 18px; }

@@ -420,7 +420,8 @@
       status.className = "cloud-status cloud-unconfigured";
       note.textContent = "云端服务尚未配置；完成 Supabase 设置后才能扫码上传到店内收件箱。当前不会保存或传输所选文件。";
     }
-    $("#choose-files").disabled = !cloudConfigured || !cloudBackendReady;
+    $("#choose-files").setAttribute("aria-disabled", String(!cloudConfigured || !cloudBackendReady));
+    $("#file-picker").disabled = !cloudConfigured || !cloudBackendReady;
     $("#inbox-open").disabled = !cloudConfigured || !cloudBackendReady;
   }
 
@@ -880,7 +881,6 @@
   }
 
   function initializeFileControls() {
-    $("#choose-files").addEventListener("click", () => $("#file-picker").click());
     $("#file-picker").addEventListener("change", handleFileSelection);
     $("#uploaded-files").addEventListener("change", (event) => {
       const checkbox = event.target.closest("input[data-file-id]");
@@ -996,11 +996,8 @@
     });
     $("#add-order").addEventListener("click", addOrder);
     $("#print-order").addEventListener("click", () => {
-      const dialog = $("#print-dialog");
-      if (typeof dialog.showModal === "function") dialog.showModal();
-      else window.alert("打印成功，请到打印机前等待取件！");
+      window.alert("打印成功，请到打印机前等待取件！");
     });
-    $("#print-dialog-close").addEventListener("click", () => $("#print-dialog").close());
     $("#closeout-button").addEventListener("click", saveCloseout);
     $("#ledger-date").addEventListener("change", (event) => {
       selectedDate = event.target.value;

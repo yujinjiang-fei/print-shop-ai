@@ -42,9 +42,10 @@
               <p class="eyebrow">QUICK FILE PICK</p>
               <h2 id="upload-title">扫码或直接选择打印文件</h2>
               <p id="upload-instructions">扫码进入独立上传页，再点按钮选择文件；也可直接从当前设备选择。</p>
-              <button id="choose-files" class="secondary-button upload-button" type="button">选择文件 <span aria-hidden="true">↑</span></button>
+              <label id="choose-files" class="secondary-button upload-button" aria-disabled="false">选择文件 <span aria-hidden="true">↑</span>
+                <input id="file-picker" class="file-picker-overlay" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,image/*" multiple>
+              </label>
               <a id="upload-mode-back" class="upload-mode-back" href="./" hidden>返回报价与账单</a>
-              <input id="file-picker" class="sr-only" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,image/*" multiple>
               <small>支持 PDF、图片及常见 Office 文件，单个文件最大 30 MB</small>
               <span id="cloud-status" class="cloud-status">正在检查云端服务…</span>
             </div>
@@ -125,7 +126,7 @@
             </div>
             <div id="estimate-breakdown" class="estimate-breakdown"></div>
             <button id="add-order" class="primary-button" type="button">加入今日账单 <span aria-hidden="true">→</span></button>
-            <button id="print-order" class="print-button" type="button">打印</button>
+            <button id="print-order" class="primary-button print-button" type="button">打印</button>
             <p class="estimate-footnote">估价按上方选项和示例费率计算；请与顾客确认后记账。</p>
           </section>
         </section>
@@ -186,12 +187,5 @@
       <footer class="page-footer">数据仅保存在当前浏览器设备 · 换设备或清除浏览器数据后不会同步</footer>
     </main>
   </div>
-  <dialog id="print-dialog" class="print-dialog" aria-labelledby="print-dialog-title">
-    <div class="print-dialog-content">
-      <span class="print-dialog-icon" aria-hidden="true">✓</span>
-      <h2 id="print-dialog-title">打印成功，请到打印机前等待取件！</h2>
-      <button id="print-dialog-close" class="primary-button" type="button">知道了</button>
-    </div>
-  </dialog>
 </body>
 </html>

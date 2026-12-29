@@ -240,7 +240,7 @@ async function inboxAction(request: Request, body: Record<string, unknown>): Pro
     );
     return respond({ files: rows });
   }
-  if (action === "download" || action === "delete") {
+  if (action === "delete") {
     const path = body.path;
     if (typeof path !== "string" || !path.startsWith(`${chinaDateKey()}/`) || path.includes("..")) {
       return respond({ error: "只能访问今天收件箱中的文件。" }, 400);
@@ -251,29 +251,14 @@ async function inboxAction(request: Request, body: Record<string, unknown>): Pro
     );
     if (!matches.length) return respond({ error: "未找到文件或文件已过期。" }, 404);
 
-    if (action === "delete") {
-      const response = await adminFetch(`/storage/v1/object/${bucket}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prefixes: [path] })
-      });
-      if (!response.ok) return respond({ error: "删除云端文件失败。" }, 502);
-      await deleteRows("print_shop_files", `path=eq.${encodeURIComponent(path)}`);
-      return respond({ deleted: true });
-    }
-
-    const response = await adminFetch(`/storage/v1/object/sign/${bucket}/${encodePath(path)}`, {
-      method: "POST",
+    const response = await adminFetch(`/storage/v1/object/${bucket}`, {
+      method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expiresIn: 60 })
+      body: JSON.stringify({ prefixes: [path] })
     });
-    if (!response.ok) return respond({ error: "生成临时下载链接失败。" }, 502);
-    const result = await response.json();
-    const signedPath = result.signedURL || result.signedUrl;
-    return respond({
-      url: signedPath.startsWith("http") ? signedPath : `${supabaseUrl}/storage/v1${signedPath}`,
-      name: matches[0].file_name
-    });
+    if (!response.ok) return respond({ error: "删除云端文件失败。" }, 502);
+    await deleteRows("print_shop_files", `path=eq.${encodeURIComponent(path)}`);
+    return respond({ deleted: true });
   }
   return respond({ error: "不支持的收件箱操作。" }, 400);
 }

@@ -343,7 +343,7 @@
     const heading = document.createElement("div");
     heading.className = "uploaded-files-heading";
     const title = document.createElement("strong");
-    title.textContent = `已选打印文件（${uploadedFiles.length}）`;
+    title.textContent = `已上传文件名（${uploadedFiles.length}）`;
     const selected = document.createElement("span");
     selected.textContent = `已选 ${selectedFileIds.size} 个`;
     heading.append(title, selected);
@@ -362,26 +362,18 @@
       details.className = "uploaded-file-details";
       const name = document.createElement("strong");
       name.textContent = file.name;
-      const meta = document.createElement("small");
-      meta.textContent = `${file.pages} 页 · ${file.pageNote}`;
-      details.append(name, meta);
+      details.append(name);
       label.append(checkbox, details);
 
       const actions = document.createElement("span");
       actions.className = "uploaded-file-actions";
-      const download = document.createElement("button");
-      download.type = "button";
-      download.className = "file-action";
-      download.dataset.action = "download";
-      download.dataset.fileId = file.id;
-      download.textContent = "打开";
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "file-action file-remove";
       remove.dataset.action = "deselect";
       remove.dataset.fileId = file.id;
       remove.textContent = "取消选择";
-      actions.append(download, remove);
+      actions.append(remove);
       row.append(label, actions);
       container.append(row);
     });
@@ -410,7 +402,7 @@
     if (cloudBackendReady) {
       status.textContent = "云端私有收件箱已启用";
       status.className = "cloud-status cloud-ready";
-      note.textContent = "文件上传至 Supabase 私有收件箱，店内查看需店主 PIN；云端按中国时区每天 00:00 自动清理前一天文件。";
+      note.textContent = "上传后可查看文件名；请输入店主 PIN 码查看今日文件列表。网页不提供文件预览或下载，旧文件按中国时区每天清理。";
     } else if (cloudConfigured) {
       status.textContent = "前端已配置，云端后端待部署";
       status.className = "cloud-status cloud-unconfigured";
@@ -444,10 +436,6 @@
     updateCloudStatus();
   }
 
-  function formatFileSize(size) {
-    return size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
-  }
-
   function renderInbox(files) {
     const container = $("#inbox-files");
     container.replaceChildren();
@@ -475,22 +463,18 @@
       details.className = "uploaded-file-details";
       const name = document.createElement("strong");
       name.textContent = file.file_name;
-      const meta = document.createElement("small");
-      meta.textContent = `${file.page_count} 页 · ${file.page_note} · ${formatFileSize(Number(file.file_size))}`;
-      details.append(name, meta);
+      details.append(name);
       label.append(checkbox, details);
 
       const actions = document.createElement("span");
       actions.className = "uploaded-file-actions";
-      [["下载", "download"], ["删除", "delete"]].forEach(([labelText, action]) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = action === "delete" ? "file-action file-remove" : "file-action";
-        button.dataset.inboxAction = action;
-        button.dataset.path = file.path;
-        button.textContent = labelText;
-        actions.append(button);
-      });
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "file-action file-remove";
+      deleteButton.dataset.inboxAction = "delete";
+      deleteButton.dataset.path = file.path;
+      deleteButton.textContent = "删除";
+      actions.append(deleteButton);
       row.append(label, actions);
       container.append(row);
     });
@@ -501,7 +485,7 @@
     try {
       const result = await cloudJson("inbox", { pin, operation: "list" });
       renderInbox(result.files);
-      setInboxStatus(`今日 ${result.files.length} 个文件 · 只显示尚未过期的文件`);
+      setInboxStatus(`今日 ${result.files.length} 个文件 · 仅显示文件名，不提供预览或下载`);
     } catch (error) {
       setInboxStatus(error.message, true);
       throw error;
@@ -906,7 +890,7 @@
     $("#inbox-open").addEventListener("click", () => {
       const pin = $("#inbox-pin").value;
       if (!pin) {
-        setInboxStatus("请输入店主 PIN。", true);
+        setInboxStatus("请输入店主 PIN 码查看已上传文件名。", true);
         return;
       }
       refreshInbox(pin).catch(() => {});
@@ -922,11 +906,6 @@
         return;
       }
       try {
-        if (action === "download") {
-          const result = await cloudJson("inbox", { pin, operation: "download", path });
-          window.location.assign(result.url);
-          return;
-        }
         if (action === "delete") {
           await cloudJson("inbox", { pin, operation: "delete", path });
           await refreshInbox(pin);
@@ -979,7 +958,7 @@
     activeFileDate = chinaDateKey(new Date());
     updateCloudStatus();
     probeCloudBackend();
-    setInboxStatus(cloudBackendReady ? "输入店主 PIN 查看今日上传文件。" : (cloudConfigured ? "云端后端待部署，暂不能查看收件箱。" : "云端服务尚未配置。"));
+    setInboxStatus(cloudBackendReady ? "请输入店主 PIN 码查看已上传文件名；文件仅显示名称，不提供预览或下载。" : (cloudConfigured ? "云端后端待部署，暂不能查看收件箱。" : "云端服务尚未配置。"));
     renderKeywordHint();
     renderEstimate();
     renderLedger();

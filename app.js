@@ -77,6 +77,45 @@
     }
   }
 
+  function initializePaperInventory() {
+    if (!state.paperInventory || typeof state.paperInventory !== "object" || Array.isArray(state.paperInventory)) {
+      state.paperInventory = {};
+    }
+    pricing.papers.forEach((paper) => {
+      if (!Object.prototype.hasOwnProperty.call(state.paperInventory, paper.id)) {
+        state.paperInventory[paper.id] = 200;
+      } else if (!Number.isSafeInteger(state.paperInventory[paper.id]) || state.paperInventory[paper.id] < 0) {
+        throw new Error(`纸张库存数据无效：${paper.name}`);
+      }
+    });
+  }
+
+  function renderPaperInventory() {
+    const list = $("#paper-inventory-list");
+    list.replaceChildren();
+    const lowStock = [];
+    pricing.papers.forEach((paper) => {
+      const stock = state.paperInventory[paper.id];
+      const row = document.createElement("div");
+      row.className = "inventory-row";
+      const name = document.createElement("span");
+      name.textContent = paper.name;
+      const amount = document.createElement("strong");
+      amount.textContent = `${stock} 张`;
+      if (stock < 50) {
+        row.classList.add("inventory-low");
+        lowStock.push(paper.name);
+      }
+      row.append(name, amount);
+      list.append(row);
+    });
+    const warning = $("#paper-inventory-warning");
+    warning.hidden = lowStock.length === 0;
+    warning.textContent = lowStock.length
+      ? `请及时补充以下纸张：${lowStock.join("、")}`
+      : "";
+  }
+
   function dayFor(date) {
     if (!state.days[date]) state.days[date] = createDay();
     return state.days[date];
@@ -504,6 +543,7 @@
     const paperSelect = $("#paper-type");
     paperSelect.append(...buildSelectOptions(pricing.papers, (item) => `${item.name} · ${money(item.pricePerSheet)}/张`));
     paperSelect.value = "a4-standard";
+    $("#inventory-paper").append(...buildSelectOptions(pricing.papers, (item) => item.name));
 
     const inkOptions = $("#ink-options");
     pricing.inks.forEach((ink, index) => {
@@ -776,6 +816,11 @@
     const values = getFormValues();
     const result = calculate(values);
     if (result.total <= 0) return;
+    const currentStock = state.paperInventory[values.paper.id];
+    if (result.paperSheets > currentStock) {
+      showNotice(`${values.paper.name}库存不足：剩余 ${currentStock} 张，本单需要 ${result.paperSheets} 张。`, "error");
+      return;
+    }
     const rule = matchedRule(values.description);
     const order = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -797,11 +842,16 @@
     };
     const day = dayFor(selectedDate);
     day.orders.push(order);
+    state.paperInventory[values.paper.id] = currentStock - result.paperSheets;
     persistState();
     selectedFileIds = new Set();
     renderUploadedFiles();
     renderLedger();
+    renderPaperInventory();
     showNotice(`已将 ${money(order.total)} 加入今日账单。`, "success");
+    if (currentStock >= 50 && state.paperInventory[values.paper.id] < 50) {
+      showNotice(`请及时补充${values.paper.name}，当前剩余 ${state.paperInventory[values.paper.id]} 张。`, "error");
+    }
     $("#print-description").value = "";
     $("#quantity").value = "1";
     $("#paper-type").value = "a4-standard";
@@ -952,8 +1002,10 @@
     }
     setupControls();
     state = loadState();
+    initializePaperInventory();
     dayFor(selectedDate);
     persistState();
+    renderPaperInventory();
     updateTodayLabel();
     activeFileDate = chinaDateKey(new Date());
     updateCloudStatus();
@@ -974,6 +1026,19 @@
       renderKeywordHint();
     });
     $("#add-order").addEventListener("click", addOrder);
+    $("#inventory-restock").addEventListener("click", () => {
+      const paperId = $("#inventory-paper").value;
+      const quantity = Number($("#inventory-restock-quantity").value);
+      const paper = pricing.papers.find((item) => item.id === paperId);
+      if (!paper || !Number.isSafeInteger(quantity) || quantity <= 0) {
+        showNotice("请输入有效的补充张数。", "error");
+        return;
+      }
+      state.paperInventory[paperId] += quantity;
+      persistState();
+      renderPaperInventory();
+      showNotice(`已补充${paper.name} ${quantity} 张。`, "success");
+    });
     $("#print-order").addEventListener("click", () => {
       window.alert("打印成功，请到打印机前等待取件！");
     });

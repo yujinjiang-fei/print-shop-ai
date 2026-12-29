@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fb">
   <title>小店打印台 · 报价与日结</title>
-  <link rel="stylesheet" href="styles.css?v=20261229-1">
-  <script src="pricing.js?v=20261229-1" defer></script>
-  <script src="cloud-config.js?v=20261229-1" defer></script>
-  <script src="app.js?v=20261229-1" defer></script>
+  <link rel="stylesheet" href="styles.css?v=20261229-2">
+  <script src="pricing.js?v=20261229-2" defer></script>
+  <script src="cloud-config.js?v=20261229-2" defer></script>
+  <script src="app.js?v=20261229-2" defer></script>
 </head>
 <body>
   <div class="page-shell">
@@ -160,6 +160,25 @@
               <span>新订单确认后会显示在这里</span>
             </div>
             <ol id="order-list" class="order-list" aria-live="polite"></ol>
+          </section>
+
+          <section class="panel inventory-panel" aria-labelledby="inventory-title">
+            <div class="inventory-heading">
+              <div>
+                <p class="eyebrow">PAPER STOCK</p>
+                <h2 id="inventory-title">纸张库存</h2>
+              </div>
+              <span class="inventory-caption">新库存默认 200 张 · 低于 50 张提醒</span>
+            </div>
+            <p id="paper-inventory-warning" class="inventory-warning" role="status" aria-live="polite" hidden></p>
+            <div id="paper-inventory-list" class="paper-inventory-list"></div>
+            <div class="inventory-restock">
+              <label class="sr-only" for="inventory-paper">选择补充纸张</label>
+              <select id="inventory-paper" aria-label="选择补充纸张"></select>
+              <label class="sr-only" for="inventory-restock-quantity">补充张数</label>
+              <input id="inventory-restock-quantity" type="number" min="1" step="1" value="200" aria-label="补充张数">
+              <button id="inventory-restock" class="secondary-button" type="button">补充库存</button>
+            </div>
           </section>
 
           <section class="panel closeout-panel" aria-labelledby="closeout-title">

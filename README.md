@@ -4,8 +4,8 @@
 
 ## 在线地址
 
-- 报价与日结：https://yujinjiang-fei.github.io/print-shop-ai/
-- 扫码文件页：https://yujinjiang-fei.github.io/print-shop-ai/?upload=1
+- 报价与日结：https://yujinjiang-fei.github.io/print-shop-ai/?v=20261229-2
+- 扫码文件页：https://yujinjiang-fei.github.io/print-shop-ai/?v=20261229-2
 
 二维码直达独立上传页。手机浏览器安全限制要求顾客再点“从手机选择文件”才能打开系统文件选择器；网页不能在扫码后未经点击访问手机文件。
 

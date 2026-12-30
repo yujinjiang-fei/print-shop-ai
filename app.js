@@ -25,6 +25,9 @@
   let uploadedFiles = [];
   let selectedFileIds = new Set();
   let cloudBackendReady = false;
+  let autoMatchSummary = [];
+  const automaticChoices = Object.create(null);
+  const automaticChoiceBaselines = Object.create(null);
 
   function localDateKey(date) {
     const year = date.getFullYear();
@@ -152,15 +155,114 @@
   }
 
   function parsePageCount(description) {
-    const match = description.match(/(\d{1,3}|一百|[一二两三四五六七八九十]+)\s*(?:页|面)/);
-    if (!match) return 0;
-    if (/^\d+$/.test(match[1])) return Number(match[1]);
-    if (match[1] === "一百") return 100;
-    const digits = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-    if (match[1] === "十") return 10;
-    const parts = match[1].split("十");
-    if (parts.length === 1) return digits[parts[0]] || 0;
-    return (digits[parts[0]] || 1) * 10 + (digits[parts[1]] || 0);
+    const match = description.match(/(\d{1,4}|[零〇一二两三四五六七八九十百]+)\s*(?:页|面|张(?:纸)?)/);
+    return match ? parseChineseNumber(match[1]) : 0;
+  }
+
+  function parseChineseNumber(value) {
+    if (/^\d+$/.test(value)) return Number(value);
+    const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+    let total = 0;
+    let current = 0;
+    for (const character of value) {
+      if (Object.prototype.hasOwnProperty.call(digits, character)) {
+        current = digits[character];
+      } else if (character === "十") {
+        total += (current || 1) * 10;
+        current = 0;
+      } else if (character === "百") {
+        total += (current || 1) * 100;
+        current = 0;
+      }
+    }
+    return total + current;
+  }
+
+  function readAutomaticChoice(key) {
+    if (key === "quantity") return $("#quantity").value;
+    if (key === "paper") return $("#paper-type").value;
+    if (key === "ink") return $('input[name="ink"]:checked').value;
+    return $('input[name="sides"]:checked').value;
+  }
+
+  function writeAutomaticChoice(key, value) {
+    if (key === "quantity") $("#quantity").value = value;
+    else if (key === "paper") $("#paper-type").value = value;
+    else if (key === "ink") $(`input[name="ink"][value="${value}"]`).checked = true;
+    else $(`input[name="sides"][value="${value}"]`).checked = true;
+  }
+
+  function setAutomaticChoice(key, value, label, updates) {
+    const current = readAutomaticChoice(key);
+    const previous = automaticChoices[key];
+    if (previous !== undefined && current !== previous) automaticChoiceBaselines[key] = current;
+
+    if (value === null) {
+      if (previous !== undefined) {
+        if (current === previous) writeAutomaticChoice(key, automaticChoiceBaselines[key]);
+        delete automaticChoices[key];
+        delete automaticChoiceBaselines[key];
+      }
+      return;
+    }
+
+    if (previous === undefined) automaticChoiceBaselines[key] = current;
+    writeAutomaticChoice(key, value);
+    automaticChoices[key] = value;
+    updates.push(label);
+  }
+
+  function applyTextMatches() {
+    const description = $("#print-description").value.trim();
+    const updates = [];
+    const numberPattern = "(\\d{1,3}|[零〇一二两三四五六七八九十百]+)";
+
+    const quantityMatch = description.match(new RegExp(`${numberPattern}\\s*(?:份|本|套)`));
+    let quantity = null;
+    if (quantityMatch) {
+      const parsedQuantity = parseChineseNumber(quantityMatch[1]);
+      if (parsedQuantity >= 1 && parsedQuantity <= 100) quantity = String(parsedQuantity);
+    }
+    setAutomaticChoice("quantity", quantity, `份数 ${quantity}`, updates);
+
+    const pages = parsePageCount(description);
+    if (pages >= 1 && pages <= 1000) updates.push(`页数 ${pages}`);
+
+    const colorTerms = [...description.matchAll(/彩色|彩印|全彩|黑白|单色|灰度/g)];
+    let inkId = null;
+    for (let index = colorTerms.length - 1; index >= 0; index -= 1) {
+      const term = colorTerms[index];
+      const prefix = description.slice(Math.max(0, term.index - 4), term.index);
+      if (/(?:不需要|不要|不用|无需|别|不)\s*(?:打印)?$/.test(prefix)) continue;
+      inkId = /^(?:黑白|单色|灰度)$/.test(term[0]) ? "mono" : "color";
+      break;
+    }
+    setAutomaticChoice("ink", inkId, `${inkId === "mono" ? "黑白" : "彩色"}打印`, updates);
+
+    let sides = null;
+    if (/双面|正反面|两面打印/.test(description)) {
+      sides = "double";
+    } else if (/单面/.test(description)) {
+      sides = "single";
+    }
+    setAutomaticChoice("sides", sides, sides === "double" ? "双面" : "单面", updates);
+
+    const sizeMatch = description.match(/(A3|A4|A5|B4|B5)(?:纸|纸张)?/i);
+    let paperId = "";
+    if (sizeMatch) {
+      const size = sizeMatch[1].toUpperCase();
+      const standardPaperIds = { A3: "a3-standard", A4: "a4-standard", A5: "a5-standard", B4: "b4-standard", B5: "b5-standard" };
+      const rule = matchedRule(description);
+      const suggestedPaper = rule && pricing.papers.find((item) => item.id === rule.paperId);
+      paperId = suggestedPaper && suggestedPaper.size === size ? suggestedPaper.id : standardPaperIds[size];
+    } else {
+      const rule = matchedRule(description);
+      if (rule) paperId = rule.paperId;
+    }
+    const paper = pricing.papers.find((item) => item.id === paperId);
+    setAutomaticChoice("paper", paper ? paper.id : null, paper ? paper.name : "", updates);
+
+    autoMatchSummary = updates;
   }
 
   function calculate(values) {
@@ -588,7 +690,11 @@
 
   function matchedRule(description) {
     const normalized = description.toLowerCase();
-    return keywordRules.find((rule) => rule.words.some((word) => normalized.includes(word))) || null;
+    return keywordRules
+      .flatMap((rule) => rule.words
+        .filter((word) => normalized.includes(word))
+        .map((word) => ({ rule, word })))
+      .sort((left, right) => right.word.length - left.word.length)[0]?.rule || null;
   }
 
   function renderKeywordHint() {
@@ -609,10 +715,15 @@
     const rule = matchedRule(description);
     const message = document.createElement("span");
     if (rule) {
+      const currentValues = getFormValues();
       const recommendedValues = {
-        ...getFormValues(),
-        paper: pricing.papers.find((item) => item.id === rule.paperId),
-        ink: pricing.inks.find((item) => item.id === rule.inkId),
+        ...currentValues,
+        paper: autoMatchSummary.some((item) => item.includes("纸"))
+          ? currentValues.paper
+          : pricing.papers.find((item) => item.id === rule.paperId),
+        ink: autoMatchSummary.some((item) => item.endsWith("打印"))
+          ? currentValues.ink
+          : pricing.inks.find((item) => item.id === rule.inkId),
         supplies: []
       };
       const recommendedEstimate = calculate(recommendedValues);
@@ -621,14 +732,16 @@
       const suggestion = document.createElement("span");
       suggestion.textContent = `${rule.suggestion}。建议价约 ${money(recommendedEstimate.total)}（按当前数量、页数和单双面，不含耗材）。`;
       const note = document.createElement("span");
-      note.textContent = "此估价仅供参考，不会自动修改手动选项；下方报价按实际选择计算。";
+      note.textContent = autoMatchSummary.length
+        ? `已按本地关键词规则自动识别并设置：${autoMatchSummary.join("、")}；未接入 DeepSeek/在线 AI，可在下方手动调整。`
+        : "内容识别基于本地关键词规则，未接入 DeepSeek/在线 AI；可随时手动调整。";
       message.append(heading, document.createElement("br"), suggestion, document.createElement("br"), note);
       hint.classList.add("hint-matched");
     } else {
       const heading = document.createElement("strong");
-      heading.textContent = "暂未匹配常见关键词";
+      heading.textContent = autoMatchSummary.length ? `已识别：${autoMatchSummary.join("、")}` : "暂未匹配常见关键词";
       const note = document.createElement("span");
-      note.textContent = "请按顾客需求手动选择纸张和打印方式；下方价格按当前选项估算。";
+      note.textContent = "识别依据本地规则；未提及的选项保持原样，也可手动调整。";
       message.append(heading, document.createElement("br"), note);
       hint.classList.remove("hint-matched");
     }
@@ -1017,7 +1130,8 @@
     initializeFileControls();
     if (uploadOnlyMode) $("#choose-files").focus({ preventScroll: true });
 
-    form.addEventListener("input", () => {
+    form.addEventListener("input", (event) => {
+      if (event.target.id === "print-description") applyTextMatches();
       renderEstimate();
       renderKeywordHint();
     });

@@ -7,6 +7,7 @@
 - 报价与日结：https://yujinjiang-fei.github.io/print-shop-ai/?v=20261230-auto-match-1
 - 扫码文件页：https://yujinjiang-fei.github.io/print-shop-ai/?v=20261230-auto-match-1
 - 演示视频：https://qu.ax/5lf4Y
+- (以上链接若在此界面难以打开，请复制此链接与浏览器。)
 
 二维码直达独立上传页。手机浏览器安全限制要求顾客再点“从手机选择文件”才能打开系统文件选择器；网页不能在扫码后未经点击访问手机文件。
 

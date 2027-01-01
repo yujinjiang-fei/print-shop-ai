@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fb">
   <title>小店打印台 · 报价与日结</title>
-  <link rel="stylesheet" href="styles.css?v=20261229-2">
+  <link rel="stylesheet" href="styles.css?v=20270101-upload-consent-1">
   <script src="pricing.js?v=20261229-2" defer></script>
   <script src="cloud-config.js?v=20261229-2" defer></script>
-  <script src="app.js?v=20261230-auto-match-1" defer></script>
+  <script src="app.js?v=20270101-upload-consent-1" defer></script>
 </head>
 <body>
   <div class="page-shell">
@@ -42,11 +42,15 @@
               <p class="eyebrow">QUICK FILE PICK</p>
               <h2 id="upload-title">扫码或直接选择打印文件</h2>
               <p id="upload-instructions">扫码进入独立上传页，再点按钮选择文件；也可直接从当前设备选择。</p>
+              <label class="upload-consent">
+                <input id="upload-consent" type="checkbox">
+                <span>我确认有权分享所选文件中的内容，并同意上传给打印店处理。聊天记录请先取得相关人员同意；本页不会读取微信应用数据或其他文件。</span>
+              </label>
               <label id="choose-files" class="secondary-button upload-button" aria-disabled="false">选择文件 <span aria-hidden="true">↑</span>
-                <input id="file-picker" class="file-picker-overlay" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,image/*" multiple>
+                <input id="file-picker" class="file-picker-overlay" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,application/pdf,image/*,text/plain,application/zip" multiple>
               </label>
               <a id="upload-mode-back" class="upload-mode-back" href="./" hidden>返回报价与账单</a>
-              <small>支持 PDF、图片及常见 Office 文件，单个文件最大 30 MB</small>
+              <small>支持 PDF、图片、Office、TXT 和 ZIP，单个文件最大 30 MB；聊天记录请仅上传已获授权的文件。</small>
               <span id="cloud-status" class="cloud-status">正在检查云端服务…</span>
             </div>
             <figure class="upload-qr">

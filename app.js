@@ -418,6 +418,10 @@
   async function handleFileSelection(event) {
     const files = [...event.target.files];
     event.target.value = "";
+    if (!$("#upload-consent").checked) {
+      showNotice("请先确认文件授权和上传说明。", "error");
+      return;
+    }
     let added = 0;
     if (!cloudConfigured || !cloudBackendReady) {
       showNotice("云端服务尚未完成部署，暂不能上传。请先完成 README.md 中的 Supabase 设置。", "error");
@@ -553,9 +557,14 @@
       status.className = "cloud-status cloud-unconfigured";
       note.textContent = "云端服务尚未配置；完成 Supabase 设置后才能扫码上传到店内收件箱。当前不会保存或传输所选文件。";
     }
-    $("#choose-files").setAttribute("aria-disabled", String(!cloudConfigured || !cloudBackendReady));
-    $("#file-picker").disabled = !cloudConfigured || !cloudBackendReady;
+    updateUploadAvailability();
     $("#inbox-open").disabled = !cloudConfigured || !cloudBackendReady;
+  }
+
+  function updateUploadAvailability() {
+    const unavailable = !cloudConfigured || !cloudBackendReady || !$("#upload-consent").checked;
+    $("#choose-files").setAttribute("aria-disabled", String(unavailable));
+    $("#file-picker").disabled = unavailable;
   }
 
   async function probeCloudBackend() {
@@ -1028,6 +1037,7 @@
   }
 
   function initializeFileControls() {
+    $("#upload-consent").addEventListener("change", updateUploadAvailability);
     $("#file-picker").addEventListener("change", handleFileSelection);
     $("#uploaded-files").addEventListener("change", (event) => {
       const checkbox = event.target.closest("input[data-file-id]");
@@ -1109,7 +1119,7 @@
       document.body.classList.add("upload-mode");
       document.title = "扫码上传文件 · 小店打印台";
       $("#upload-title").textContent = "选择要打印的文件";
-      $("#upload-instructions").textContent = "扫码已打开上传页。再点下方按钮，从手机选择文件。";
+      $("#upload-instructions").textContent = "扫码已打开上传页。先确认文件授权说明，再点按钮从手机选择文件。";
       $("#choose-files").firstChild.textContent = "从手机选择文件 ";
       $("#upload-mode-back").hidden = false;
     }

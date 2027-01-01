@@ -432,8 +432,10 @@
         showNotice(`${file.name} 超过 30 MB，未上传。`, "error");
         continue;
       }
+      let uploadStage = "准备文件";
       try {
         const estimate = await inspectFile(file);
+        uploadStage = "获取云端上传凭证";
         const prepared = await cloudJson("prepare", {
           name: file.name,
           size: file.size,
@@ -442,18 +444,21 @@
           pageNote: estimate.pageNote
         });
         const uploadUrl = `${cloud.supabaseUrl}/storage/v1/object/upload/sign/${cloud.bucket || "print-shop-inbox"}/${encodePath(prepared.path)}?token=${encodeURIComponent(prepared.token)}`;
+        uploadStage = "传输文件到云端存储";
+        const uploadBody = new FormData();
+        uploadBody.append("cacheControl", "3600");
+        uploadBody.append("", file);
         const uploadResponse = await fetch(uploadUrl, {
           method: "PUT",
           headers: {
             "apikey": cloud.publishableKey,
             "Authorization": `Bearer ${cloud.publishableKey}`,
-            "Content-Type": file.type || "application/octet-stream",
-            "Cache-Control": "max-age=3600",
             "x-upsert": "false"
           },
-          body: file
+          body: uploadBody
         });
         if (!uploadResponse.ok) throw new Error(`云端文件上传失败（HTTP ${uploadResponse.status}），请检查网络后重试。`);
+        uploadStage = "确认云端文件";
         const result = await cloudJson("confirm", { path: prepared.path });
         const record = {
           id: result.file.path,
@@ -469,7 +474,7 @@
         selectedFileIds.add(record.id);
         added += 1;
       } catch (error) {
-        showNotice(`上传 ${file.name} 失败：${error.message}`, "error");
+        showNotice(`上传 ${file.name} 失败（${uploadStage}）：${error.message}`, "error");
       }
     }
     renderUploadedFiles();

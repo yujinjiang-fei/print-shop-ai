@@ -442,19 +442,18 @@
           pageNote: estimate.pageNote
         });
         const uploadUrl = `${cloud.supabaseUrl}/storage/v1/object/upload/sign/${cloud.bucket || "print-shop-inbox"}/${encodePath(prepared.path)}?token=${encodeURIComponent(prepared.token)}`;
-        const uploadBody = new FormData();
-        uploadBody.append("cacheControl", "3600");
-        uploadBody.append("", file);
         const uploadResponse = await fetch(uploadUrl, {
           method: "PUT",
           headers: {
             "apikey": cloud.publishableKey,
             "Authorization": `Bearer ${cloud.publishableKey}`,
+            "Content-Type": file.type || "application/octet-stream",
+            "Cache-Control": "max-age=3600",
             "x-upsert": "false"
           },
-          body: uploadBody
+          body: file
         });
-        if (!uploadResponse.ok) throw new Error("云端文件上传失败，请检查网络后重试。");
+        if (!uploadResponse.ok) throw new Error(`云端文件上传失败（HTTP ${uploadResponse.status}），请检查网络后重试。`);
         const result = await cloudJson("confirm", { path: prepared.path });
         const record = {
           id: result.file.path,

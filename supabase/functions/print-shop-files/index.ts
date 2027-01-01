@@ -2,7 +2,7 @@ const bucket = "print-shop-inbox";
 const maxFileSize = 30 * 1024 * 1024;
 const allowedExtensions = new Set([
   "pdf", "png", "jpg", "jpeg", "webp",
-  "doc", "docx", "xls", "xlsx", "ppt", "pptx"
+  "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip"
 ]);
 const contentTypeByExtension: Record<string, string> = {
   pdf: "application/pdf",
@@ -15,7 +15,9 @@ const contentTypeByExtension: Record<string, string> = {
   xls: "application/vnd.ms-excel",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ppt: "application/vnd.ms-powerpoint",
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
+  zip: "application/zip"
 };
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

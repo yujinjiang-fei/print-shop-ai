@@ -209,6 +209,45 @@ async function confirmUpload(body: Record<string, unknown>): Promise<Response> {
   }, 200);
 }
 
+async function uploadProxy(form: FormData): Promise<Response> {
+  const path = form.get("path");
+  const token = form.get("token");
+  const file = form.get("file");
+  const today = chinaDateKey();
+  if (typeof path !== "string" || !path.startsWith(`${today}/`) || path.includes("..")) {
+    return respond({ error: "文件路径无效或上传链接已过期。" }, 400);
+  }
+  if (typeof token !== "string" || token.length < 20 || token.length > 4096) {
+    return respond({ error: "上传凭证无效或已过期。" }, 400);
+  }
+  if (!(file instanceof File) || file.size < 1 || file.size > maxFileSize) {
+    return respond({ error: "文件为空或超过 30 MB。" }, 413);
+  }
+
+  const rows = await getRows(
+    "print_shop_files",
+    `path=eq.${encodeURIComponent(path)}&date_key=eq.${today}&status=eq.pending&select=file_size,content_type&limit=1`
+  );
+  if (!rows.length) return respond({ error: "未找到待上传文件，请重新选择。" }, 404);
+  const record = rows[0];
+  if (Number(record.file_size) !== file.size) {
+    return respond({ error: "上传文件大小与申请信息不一致，请重新选择。" }, 400);
+  }
+
+  const uploadUrl = `/storage/v1/object/upload/sign/${bucket}/${encodePath(path)}?token=${encodeURIComponent(token)}`;
+  const response = await adminFetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": String(record.content_type),
+      "Cache-Control": "max-age=3600",
+      "x-upsert": "false"
+    },
+    body: file
+  });
+  if (!response.ok) return respond({ error: `云端存储转存失败（HTTP ${response.status}）。` }, 502);
+  return respond({ uploaded: true }, 200);
+}
+
 async function requirePin(request: Request, pin: unknown): Promise<Response | null> {
   const expectedPin = Deno.env.get("INBOX_PIN");
   const pepper = Deno.env.get("RATE_LIMIT_PEPPER");
@@ -304,6 +343,11 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return respond({ error: "Method not allowed" }, 405);
   try {
+    if ((request.headers.get("content-type") || "").startsWith("multipart/form-data")) {
+      const form = await request.formData();
+      if (form.get("action") === "upload") return await uploadProxy(form);
+      return respond({ error: "不支持的操作。" }, 400);
+    }
     const body = await request.clone().json().catch(() => ({}));
     if (body.action === "cleanup") return await cleanup(request);
     if (typeof body !== "object" || body === null) return respond({ error: "无效请求。" }, 400);

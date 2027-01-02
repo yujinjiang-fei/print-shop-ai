@@ -448,18 +448,33 @@
         const uploadBody = new FormData();
         uploadBody.append("cacheControl", "3600");
         uploadBody.append("", file);
-        const uploadResponse = await fetch(uploadUrl, {
-          method: "PUT",
-          headers: {
-            "apikey": cloud.publishableKey,
-            "Authorization": `Bearer ${cloud.publishableKey}`,
-            "x-upsert": "false"
-          },
-          body: uploadBody
-        });
-        if (!uploadResponse.ok) throw new Error(`云端文件上传失败（HTTP ${uploadResponse.status}），请检查网络后重试。`);
+        let confirmedResult = null;
+        try {
+          const uploadResponse = await fetch(uploadUrl, {
+            method: "PUT",
+            headers: {
+              "apikey": cloud.publishableKey,
+              "Authorization": `Bearer ${cloud.publishableKey}`,
+              "x-upsert": "false"
+            },
+            body: uploadBody
+          });
+          if (!uploadResponse.ok) throw new Error(`云端文件上传失败（HTTP ${uploadResponse.status}），请检查网络后重试。`);
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          uploadStage = "云端中转上传";
+          try {
+            await uploadThroughFunction(prepared, file);
+          } catch (proxyError) {
+            try {
+              confirmedResult = await cloudJson("confirm", { path: prepared.path });
+            } catch {
+              throw new Error(`浏览器直传网络错误：${error.message}；云端中转失败：${proxyError.message}`);
+            }
+          }
+        }
         uploadStage = "确认云端文件";
-        const result = await cloudJson("confirm", { path: prepared.path });
+        const result = confirmedResult || await cloudJson("confirm", { path: prepared.path });
         const record = {
           id: result.file.path,
           path: result.file.path,
@@ -543,6 +558,24 @@
 
   function encodePath(path) {
     return path.split("/").map(encodeURIComponent).join("/");
+  }
+
+  async function uploadThroughFunction(prepared, file) {
+    const body = new FormData();
+    body.append("action", "upload");
+    body.append("path", prepared.path);
+    body.append("token", prepared.token);
+    body.append("file", file, file.name);
+    const response = await fetch(cloudFunctionUrl(), {
+      method: "POST",
+      headers: {
+        "apikey": cloud.publishableKey,
+        "Authorization": `Bearer ${cloud.publishableKey}`
+      },
+      body
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `云端中转失败（HTTP ${response.status}）`);
   }
 
   function updateCloudStatus() {

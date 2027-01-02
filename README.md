@@ -25,7 +25,7 @@
    supabase functions deploy print-shop-files --no-verify-jwt
    ```
 
-   Supabase Edge Function 使用平台提供的 `SUPABASE_URL` 与 `SUPABASE_SERVICE_ROLE_KEY` 环境变量；service-role key 不应公开。上传免登录；店主 PIN 只用于查看文件名和删除文件，网页不提供文件预览或下载。更新函数源码后需重新部署 Edge Function。
+   Supabase Edge Function 使用平台提供的 `SUPABASE_URL` 与 `SUPABASE_SERVICE_ROLE_KEY` 环境变量；service-role key 不应公开。上传免登录；店主 PIN 只用于查看文件名和删除文件，网页不提供文件预览或下载。更新函数源码后需重新部署 Edge Function；浏览器直传遇到网络错误时，页面会尝试通过此函数中转文件。
 4. 在 Supabase SQL Editor 创建 Vault secrets（使用真实 Project URL，并与函数 secret 中的 CRON_SECRET 一致），再执行 [`supabase/cron.sql`](supabase/cron.sql)：
 
    ```sql
